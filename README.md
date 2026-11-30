@@ -6,7 +6,7 @@
 
 使用者填下想準備的題型、每天可投入幾小時、希望幾天內完成。網站排出該做哪些項目、每天提醒要完成什麼、並說明**每一項為什麼重要**。
 
-> 開發中。v0.1-core：評分、排程、落後重排、進度記錄、資料匯出與刪除、學習地圖（點關卡就到 HackerRank 做題）、JD 出處引用、從 JD 自動找社群面經、每日提醒（行事曆檔）、公開展示版皆可運作，410 個測試通過。題庫 125 題，涵蓋知識地圖 20 / 21 個主題。
+> 開發中。v0.1-core：評分、排程、落後重排、進度記錄、資料匯出與刪除、學習地圖（點關卡就到 HackerRank 做題）、JD 出處引用、從 JD 自動找社群面經、每日提醒（行事曆檔）、公開展示版、MCP server（讓 Claude 看今天的題目、幫你打勾）皆可運作，449 個測試通過。題庫 125 題，涵蓋知識地圖 20 / 21 個主題。
 
 ## 跟「直接問 ChatGPT」有什麼不同
 
@@ -257,7 +257,7 @@ source .venv/bin/activate
 pip install -r requirements-dev.txt   # 執行只需要 requirements.txt；這份多了 pytest 與 ruff
 
 python -m scripts.import_data      # 建表（Alembic migration）並匯入 data/topics.yaml 與 data/tasks.csv
-pytest -q                          # 410 個測試
+pytest -q                          # 449 個測試
 ruff check .                       # lint（CI 也跑這兩行）
 streamlit run app/Home.py
 ```
@@ -265,6 +265,27 @@ streamlit run app/Home.py
 剛 clone 下來可以跳過 `import_data`：資料庫是空的時，網站第一次開交易會自動建表並匯入題庫。
 
 沒有 `ANTHROPIC_API_KEY` 也能完整執行，說明文字會使用預存版本。有 key 時，排出計畫會替每一題生成一句說明，任務卡會標出這句是「Claude 即時生成」還是「預存說明」。
+
+## MCP：在 Claude 裡看今天的題目、打勾
+
+`mcp_server/server.py` 是一個 MCP server，Claude Desktop／Claude Code 接上之後，可以直接說「今天要做哪幾題？」「我做完 Two Sum 了，花 25 分鐘」。讀寫的是網頁同一份 `study.db`、同一個 `db/repositories.py`，在 Claude 裡打勾，今日任務頁與學習地圖會跟著變（已經開著的分頁要重新整理）。
+
+| 工具 | 做什麼 |
+|---|---|
+| `get_today` | 只讀：今天的題目、過期沒做的、進度、正在計時的題目。**不重排**（重排是寫入，打開今日任務頁時照舊會做） |
+| `mark_done` | 寫入：給題號或題名（不分大小寫、可只給一部分）把一題標成完成，可附實際分鐘數。跟地圖的「我 submit 過了」同一支函式，做兩次不會記兩筆。題名對到好幾題時不猜，列出候選讓 Claude 回頭問你 |
+
+沒說花多久就不記分鐘數（有在網頁計時就用計時的），不拿預估時間頂替，否則估時校正會把它當成真的。
+
+接到 Claude Code（`--scope user` 表示在任何資料夾都能用；路徑換成你自己的）：
+
+```bash
+claude mcp add --scope user study-planner -- /絕對路徑/study-planner/.venv/bin/python /絕對路徑/study-planner/mcp_server/server.py
+```
+
+Claude Desktop：在 `~/Library/Application Support/Claude/claude_desktop_config.json` 的 `mcpServers` 加一筆同樣的 `command`（`.venv/bin/python` 的絕對路徑）與 `args`（`server.py` 的絕對路徑），重開 Claude Desktop。
+
+只給單人模式用：`STUDY_PLANNER_DEMO=1` 時拒絕啟動（展示版的訪客身分在瀏覽器分頁裡，MCP 拿不到）。搬動專案資料夾後，上面的路徑要跟著改。
 
 ## 公開展示版（部署）
 
@@ -324,6 +345,7 @@ STUDY_PLANNER_DEMO=1 DATABASE_URL=sqlite:///demo.db streamlit run app/Home.py
 | `tests/test_jd.py` | JD 與面經：面經不進排序、原文網址只收 http(s)、面經的寫法（DP、背包、雙指標）認得出來、引用一定是原文並指到關鍵字、長得像的詞不算（tech stack、Main Street）、泛稱不加分、題庫外技能另列、一份只算一次、markdown 不能注入、只刪得到自己的、清紀錄保留 JD、貼了 JD 的主題真的排得比較前面、頁面存檔與展示版範例 JD |
 | `tests/test_calendar_export.py` | 每日提醒：一天一個事件、昨天的不匯出、台北時間換成 UTC、長度是當天總分鐘數、逗號分號跳脫、75 位元組折行不切壞中文、今日任務頁有下載 |
 | `tests/test_demo.py` | 公開展示版：每個分頁一個訪客、範例計畫只留昨天一題沒做而且重排不會超時、過期只清訪客、展示版不呼叫 Claude、空資料庫自動匯入題庫、五個頁面對新訪客都畫得出來 |
+| `tests/test_mcp_server.py` | MCP server：今天的題目與過期的題目、讀取不重排、題名不分大小寫且完全一樣的優先、對到好幾題不猜也不寫、自己說的分鐘數優先、沒說就用計時不拿預估頂替、按兩次只記一次、計畫外另存、分鐘數超出範圍或給 true 擋下、取消後再勾不把舊分鐘數報成新的、怪字元與超大題號給看得懂的錯誤、真的 MCP client 看得到兩個工具與唯讀標記、錯誤變成 Claude 讀得到的訊息、對到好幾題整條路都不寫入 |
 | `tests/test_ui_smoke.py` | 真的送出表單、真的打勾、真的刪資料，確認頁面不會炸 |
 
 UI 冒煙測試不是裝飾：`pytest` 全綠、伺服器回 200、log 乾淨的情況下，打勾功能曾經是一個無窮迴圈——`st.rerun()` 用拋例外實作，而那個例外會讓外層的交易 rollback，於是每次重跑都再標記一次。只有真的去點那個 checkbox 才會發現。

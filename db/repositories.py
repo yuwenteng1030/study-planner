@@ -497,7 +497,9 @@ def take_adventure_minutes(session: Session, user_id: int, task_id: int) -> int 
     return minutes
 
 
-def mark_task_done_for_user(session: Session, user_id: int, task_id: int) -> str:
+def mark_task_done_for_user(
+    session: Session, user_id: int, task_id: int, actual_minutes: int | None = None
+) -> str:
     """從學習地圖按「我 submit 過了」。回傳寫到哪裡：``plan``／``extra``／``already``。
 
     題目在進行中的計畫裡、而且還沒做（``todo``）→ 勾那個計畫項目，跟今日任務頁
@@ -505,6 +507,8 @@ def mark_task_done_for_user(session: Session, user_id: int, task_id: int) -> str
     進行中計畫裡的那一項也要勾，否則地圖是金色、今日任務頁卻還沒勾（這個功能上線前
     排的計畫會包含做過的題目）。其餘情況（不在計畫裡、或已被重排移出計畫）→
     寫一筆 ``task_completions``。已經做過的題目什麼都不寫，按兩次不會變兩筆。
+
+    ``actual_minutes`` 跟今日任務頁一樣：有給就以它為準，沒給才用冒險計時（MCP 打勾時用得到）。
 
     Raises:
         LookupError: 題目不存在。畫面送來的 id 不該被信任到直接寫進資料庫。
@@ -519,13 +523,15 @@ def mark_task_done_for_user(session: Session, user_id: int, task_id: int) -> str
             (i for i in plan.items if i.task_id == task_id and i.status == "todo"), None
         )
     if item is not None:
-        mark_item_done(session, item)  # 冒險計時在 mark_item_done 裡結算
+        mark_item_done(session, item, actual_minutes)  # 冒險計時在 mark_item_done 裡結算
         return "plan"
 
     if task_id in load_completed_task_ids_for_user(session, user_id):
         take_adventure_minutes(session, user_id, task_id)  # 做過的題目也要把計時收掉
         return "already"
     minutes = take_adventure_minutes(session, user_id, task_id)
+    if actual_minutes is not None:
+        minutes = actual_minutes
     session.add(TaskCompletion(user_id=user_id, task_id=task_id, actual_minutes=minutes))
     return "extra"
 
